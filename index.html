@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#12212e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Snap! — Animal Snap for two</title>
+<style>
+/* ---------------------------------------------------------------- tokens */
+:root{
+  --p1: #4f8cff;
+  --p2: #ff7a45;
+  --felt-1: #123246;
+  --felt-2: #0b1c28;
+  --ink: #f4f7fb;
+  /* Table cards are the star: as big as the middle band allows.
+     The deck and the banks live in the panels, so they get their own scale. */
+  --card-w: min(36vw, 27vh, 240px);
+  --card-h: calc(var(--card-w) * 1.4);
+  --deck-w: min(20vw, 12vh, 96px);
+  --deck-h: calc(var(--deck-w) * 1.4);
+  --bank-w: calc(var(--deck-w) * 0.62);
+  --bank-h: calc(var(--bank-w) * 1.4);
+  --snap-size: clamp(74px, 15vmin, 132px);
+  --deal-size: clamp(58px, 11vmin, 100px);
+  --radius: clamp(6px, 1.4vmin, 12px);
+  --deal-dur: 400ms;
+  --fly-dur: 480ms;
+  --ease: cubic-bezier(.22,.9,.28,1.06);
+}
+
+*{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent;}
+html,body{height:100%;}
+body{
+  font-family: "Baloo 2", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  background: radial-gradient(120% 90% at 50% 50%, var(--felt-1), var(--felt-2) 70%);
+  color:var(--ink);
+  overflow:hidden;
+  overscroll-behavior:none;
+  touch-action:manipulation;
+  user-select:none; -webkit-user-select:none;
+}
+button{font-family:inherit; color:inherit; border:0; background:none; cursor:pointer; touch-action:manipulation;}
+
+/* ----------------------------------------------------------------- board */
+#board{
+  position:relative;
+  height:100dvh; height:100vh;
+  display:grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* ----------------------------------------------------------------- panel */
+.panel{
+  display:flex; align-items:center; gap:clamp(6px,1.6vmin,18px);
+  padding: clamp(9px,1.9vmin,18px) clamp(15px,2.8vmin,28px);
+  position:relative;
+}
+.panel.p1{transform:rotate(180deg);}
+.panel::after{
+  content:""; position:absolute; left:6%; right:6%; height:2px; border-radius:2px;
+  background:linear-gradient(90deg,transparent,var(--seat),transparent); opacity:.5;
+}
+.panel.p1{--seat:var(--p1);} .panel.p2{--seat:var(--p2);}
+.panel.p1::after{top:0;} .panel.p2::after{bottom:0;}
+.spacer{flex:1 1 auto;}
+
+/* banks */
+.banks{display:flex; gap:clamp(5px,1.2vmin,14px);}
+.bank-slot{
+  position:relative;
+  width: calc(var(--bank-w) + clamp(10px,2.4vmin,24px));
+  height: calc(var(--bank-h) + clamp(10px,2.4vmin,24px));
+  border-radius: var(--radius);
+  border: 2px dashed color-mix(in srgb, var(--seat) 45%, transparent);
+  background: color-mix(in srgb, var(--seat) 8%, transparent);
+  display:flex; align-items:center; justify-content:center;
+  transition: box-shadow .3s, border-color .3s, background .3s;
+}
+.bank-slot.full{border-style:solid; border-color:color-mix(in srgb, var(--seat) 75%, transparent);}
+.bank-slot.pop{box-shadow:0 0 0 4px color-mix(in srgb, var(--seat) 45%, transparent), 0 0 26px color-mix(in srgb,var(--seat) 55%, transparent);}
+.bank-tag{
+  position:absolute; top:2px; left:5px; font-size:clamp(8px,1.5vmin,12px);
+  letter-spacing:.08em; opacity:.45; font-weight:700;
+}
+.bank-count{
+  position:absolute; bottom:1px; right:5px; font-size:clamp(9px,1.7vmin,14px);
+  font-weight:800; opacity:.7;
+}
+.set{position:absolute; width:var(--bank-w); height:var(--bank-h);}
+
+/* score */
+.score{display:flex; flex-direction:column; align-items:center; line-height:1; min-width:3.4em;}
+.score-num{font-size:clamp(24px,5.4vmin,52px); font-weight:900; color:var(--seat); text-shadow:0 0 18px color-mix(in srgb,var(--seat) 45%, transparent);}
+.score-lab{font-size:clamp(8px,1.5vmin,13px); letter-spacing:.16em; text-transform:uppercase; opacity:.55; margin-top:.3em;}
+
+/* snap button */
+.snap-btn{
+  width:var(--snap-size); height:var(--snap-size); border-radius:50%;
+  font-size:clamp(15px,3.1vmin,29px); font-weight:900; letter-spacing:.06em;
+  color:#22160e;
+  background: radial-gradient(circle at 34% 28%, #fff6d0, #ffd23f 42%, #f79a1e 100%);
+  box-shadow: 0 6px 0 #b96a10, 0 10px 22px rgba(0,0,0,.45);
+  opacity:.35; filter:grayscale(.75); transform:translateZ(0);
+  transition: opacity .22s, filter .22s, transform .1s, box-shadow .1s;
+}
+.snap-btn.armed{opacity:1; filter:none; animation:snapPulse 1.5s ease-in-out infinite;}
+.snap-btn.armed:active{transform:translateY(5px); box-shadow:0 1px 0 #b96a10, 0 4px 10px rgba(0,0,0,.4);}
+@keyframes snapPulse{
+  0%,100%{box-shadow:0 6px 0 #b96a10, 0 10px 22px rgba(0,0,0,.45), 0 0 0 0 rgba(255,210,63,.45);}
+  60%{box-shadow:0 6px 0 #b96a10, 0 10px 22px rgba(0,0,0,.45), 0 0 0 16px rgba(255,210,63,0);}
+}
+.snap-btn.wrong{animation:shake .45s;}
+@keyframes shake{
+  0%,100%{transform:translateX(0)} 15%{transform:translateX(-9px) rotate(-4deg)}
+  35%{transform:translateX(9px) rotate(4deg)} 55%{transform:translateX(-7px) rotate(-3deg)}
+  75%{transform:translateX(7px) rotate(3deg)}
+}
+.snap-btn.wrong{background:radial-gradient(circle at 34% 28%,#ffd6d6,#ff6b6b 45%,#c92b2b 100%); box-shadow:0 6px 0 #8d1c1c,0 10px 22px rgba(0,0,0,.45);}
+.snap-btn.win{animation:snapWin .5s var(--ease);}
+@keyframes snapWin{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+
+/* deck + deal */
+.deck-wrap{display:flex; align-items:center; gap:clamp(5px,1.4vmin,16px);}
+.deck{
+  position:relative; width:var(--deck-w); height:var(--deck-h);
+  border-radius:var(--radius);
+  transition: filter .3s;
+}
+.deck.active{filter:drop-shadow(0 0 12px color-mix(in srgb,var(--seat) 80%, transparent));}
+.deck.empty .deck-back{opacity:.12;}
+.deck-back{
+  position:absolute; inset:0; border-radius:var(--radius);
+  background:
+    repeating-linear-gradient(45deg, color-mix(in srgb,var(--seat) 70%, #0b1c28) 0 7px, color-mix(in srgb,var(--seat) 45%, #0b1c28) 7px 14px);
+  border:2px solid rgba(255,255,255,.28);
+  box-shadow:0 4px 10px rgba(0,0,0,.45);
+}
+.deck-back:nth-child(1){transform:translate(-3px,-3px) rotate(-3deg);}
+.deck-back:nth-child(2){transform:translate(2px,-2px) rotate(2deg);}
+.deck-count{
+  position:absolute; inset:auto 0 -2px 0; text-align:center;
+  font-size:clamp(12px,2.4vmin,22px); font-weight:900;
+  text-shadow:0 2px 6px #000;
+}
+.deal-btn{
+  position:relative; width:var(--deal-size); height:var(--deal-size); border-radius:50%;
+  font-size:clamp(10px,2vmin,17px); font-weight:900; letter-spacing:.06em; color:#06222c;
+  background: radial-gradient(circle at 34% 28%, #ddfbff, #6fe3ff 45%, #21a7d6 100%);
+  box-shadow:0 5px 0 #16748f, 0 8px 18px rgba(0,0,0,.4);
+  transition: opacity .2s, filter .2s, transform .1s, box-shadow .1s;
+}
+.deal-btn[disabled]{opacity:.3; filter:grayscale(.8); cursor:default;}
+.deal-btn:not([disabled]):active{transform:translateY(4px); box-shadow:0 1px 0 #16748f,0 4px 10px rgba(0,0,0,.4);}
+.deal-btn .ring{
+  position:absolute; inset:-6px; border-radius:50%; pointer-events:none;
+  background: conic-gradient(color-mix(in srgb,var(--seat) 90%, white) calc(var(--p,0) * 360deg), rgba(255,255,255,.09) 0);
+  -webkit-mask: radial-gradient(circle, transparent 0 58%, #000 60%);
+  mask: radial-gradient(circle, transparent 0 58%, #000 60%);
+  opacity:0; transition:opacity .2s;
+}
+.deal-btn.cooling .ring{opacity:1;}
+.deal-btn.ready{animation:dealReady 1.8s ease-in-out infinite;}
+@keyframes dealReady{0%,100%{filter:brightness(1)}50%{filter:brightness(1.25)}}
+
+/* ----------------------------------------------------------------- table */
+.table{
+  display:flex; align-items:center; justify-content:center;
+  position:relative; min-height:0;
+}
+.mat{
+  display:flex; align-items:center; justify-content:center;
+  gap:clamp(10px,3.2vmin,44px);
+  padding: clamp(14px,6vh,58px) clamp(16px,4vmin,46px);
+  border-radius: clamp(18px,4vmin,42px);
+  background:
+    radial-gradient(78% 78% at 50% 50%, rgba(255,255,255,.075), rgba(255,255,255,.022) 68%, transparent 100%);
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,.07), 0 22px 60px rgba(0,0,0,.35);
+}
+.pile-slot{
+  position:relative; width:var(--card-w); height:var(--card-h);
+  border-radius:var(--radius);
+  border:2px dashed color-mix(in srgb, var(--seat) 40%, transparent);
+  background: color-mix(in srgb, var(--seat) 7%, transparent);
+}
+.pile-slot.p1{--seat:var(--p1);} .pile-slot.p2{--seat:var(--p2);}
+.pile-slot.hit{animation:hitFlash .45s ease-out;}
+@keyframes hitFlash{
+  0%{box-shadow:0 0 0 0 rgba(255,255,255,.9), 0 0 0 0 rgba(255,210,63,.8);}
+  100%{box-shadow:0 0 0 22px rgba(255,255,255,0), 0 0 60px 20px rgba(255,210,63,0);}
+}
+.centre-col{display:flex; flex-direction:column; align-items:center; gap:clamp(6px,1.6vmin,16px);}
+.turn-ind{display:flex; flex-direction:column; align-items:center; gap:4px;}
+.chev{
+  width:0;height:0;
+  border-left: clamp(10px,2.4vmin,21px) solid transparent;
+  border-right: clamp(10px,2.4vmin,21px) solid transparent;
+  opacity:.14; transition:opacity .3s, filter .3s;
+}
+.chev.up{border-bottom: clamp(12px,2.9vmin,26px) solid var(--p1);}
+.chev.down{border-top: clamp(12px,2.9vmin,26px) solid var(--p2);}
+.chev.on{opacity:1; filter:drop-shadow(0 0 8px currentColor); animation:chevBob 1.2s ease-in-out infinite;}
+.chev.up.on{color:var(--p1);} .chev.down.on{color:var(--p2);}
+@keyframes chevBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.mute{
+  width:clamp(26px,5vmin,40px); height:clamp(26px,5vmin,40px); border-radius:50%;
+  background:rgba(255,255,255,.08); font-size:clamp(12px,2.4vmin,19px); opacity:.6;
+}
+.last-chance{
+  position:absolute; left:50%;
+  font-size:clamp(9px,1.8vmin,15px); font-weight:900; letter-spacing:.2em;
+  color:#ffd23f; opacity:0; transition:opacity .3s; text-transform:uppercase;
+}
+.last-chance.top{top:4px; transform:translateX(-50%) rotate(180deg);}
+.last-chance.bottom{bottom:4px; transform:translateX(-50%);}
+.last-chance.on{opacity:1; animation:lcBlink .6s steps(1) infinite;}
+@keyframes lcBlink{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ------------------------------------------------------------------ card */
+.card{
+  position:absolute; left:0; top:0; width:100%; height:100%;
+  perspective:900px;
+  transition: transform var(--fly-dur) var(--ease);
+  will-change:transform;
+}
+.card .inner{
+  position:relative; width:100%; height:100%;
+  transform-style:preserve-3d;
+  transition: transform var(--deal-dur) var(--ease);
+  border-radius:var(--radius);
+  filter: drop-shadow(0 4px 8px rgba(0,0,0,.5));
+}
+.card.facedown .inner{transform:rotateY(180deg);}
+.card .face{
+  position:absolute; inset:0; border-radius:var(--radius);
+  backface-visibility:hidden; -webkit-backface-visibility:hidden;
+  overflow:hidden;
+  border:2px solid rgba(255,255,255,.9);
+}
+.card .front{
+  background: linear-gradient(160deg, var(--c-lo), var(--c-hi));
+  display:flex; align-items:center; justify-content:center;
+}
+.card .front svg{width:86%; height:86%;}
+.card .back{
+  transform:rotateY(180deg);
+  background: repeating-linear-gradient(45deg, color-mix(in srgb,var(--seat) 70%, #0b1c28) 0 7px, color-mix(in srgb,var(--seat) 45%, #0b1c28) 7px 14px);
+}
+.card.in-set{width:var(--bank-w); height:var(--bank-h);}
+.card.no-anim{transition:none;}
+
+/* -------------------------------------------------------------- overlays */
+.overlay{
+  position:absolute; inset:0; z-index:50;
+  display:grid; grid-template-rows:1fr 1fr;
+  background:rgba(6,16,24,.82); backdrop-filter:blur(5px); overflow:hidden;
+  opacity:0; pointer-events:none; transition:opacity .35s;
+}
+.overlay.on{opacity:1; pointer-events:auto;}
+.overlay-half{display:flex; align-items:center; justify-content:center; padding:2vmin; position:relative; z-index:70;}
+.overlay-half.top{transform:rotate(180deg);}
+.card-panel{
+  text-align:center; max-width:min(560px, 92%);
+  padding:clamp(8px,min(2.6vmin,3vh),28px) clamp(14px,3.4vmin,40px);
+  border-radius:clamp(12px,2.4vmin,22px);
+  background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 12px 40px rgba(0,0,0,.5);
+}
+.title{font-size:clamp(26px,min(7.6vmin,8.4vh),74px); font-weight:900; letter-spacing:.02em; line-height:1;
+  background:linear-gradient(180deg,#fff8d8,#ffd23f 55%,#f7911e);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+  text-shadow:0 5px 16px rgba(0,0,0,.35);}
+.sub{font-size:clamp(9px,min(2vmin,2.3vh),17px); opacity:.8; margin-top:.7em; line-height:1.5;}
+.fan{display:flex; justify-content:center; gap:clamp(4px,1vmin,9px); margin-bottom:clamp(6px,1.4vmin,14px);}
+.fan span{
+  width:clamp(30px,min(7vmin,7vh),66px); aspect-ratio:1/1.4; border-radius:clamp(5px,1.2vmin,10px);
+  border:2px solid rgba(255,255,255,.9); background:linear-gradient(160deg,var(--c-lo),var(--c-hi));
+  display:flex; align-items:center; justify-content:center; box-shadow:0 7px 16px rgba(0,0,0,.45);
+}
+.fan span svg{width:84%; height:84%;}
+.fan span:nth-child(1){transform:rotate(-10deg);}
+.fan span:nth-child(2){transform:translateY(-7px);}
+.fan span:nth-child(3){transform:rotate(10deg);}
+.big-btn{
+  margin-top:clamp(7px,min(2.2vmin,2.4vh),22px);
+  padding:clamp(7px,min(1.9vmin,2.1vh),18px) clamp(20px,4.4vmin,46px);
+  border-radius:999px; font-size:clamp(12px,min(2.6vmin,2.9vh),25px); font-weight:900; letter-spacing:.06em;
+  color:#06222c; background:radial-gradient(circle at 34% 28%, #ddfbff, #6fe3ff 45%, #21a7d6 100%);
+  box-shadow:0 5px 0 #16748f, 0 8px 18px rgba(0,0,0,.4);
+}
+.big-btn:active{transform:translateY(4px); box-shadow:0 1px 0 #16748f;}
+.card-panel.won{
+  background:rgba(255,255,255,.11);
+  border-color:color-mix(in srgb, var(--seat) 60%, transparent);
+  box-shadow:0 0 0 2px color-mix(in srgb, var(--seat) 45%, transparent),
+             0 0 70px color-mix(in srgb, var(--seat) 45%, transparent), 0 12px 40px rgba(0,0,0,.5);
+}
+.res-line{font-size:clamp(12px,min(2.8vmin,3vh),27px); font-weight:800; margin-top:.45em;}
+.res-you{color:var(--seat);}
+.winner-tag{font-size:clamp(18px,min(5vmin,5vh),46px); font-weight:900; color:#ffd23f; margin-top:.2em;}
+#fx{position:absolute; inset:0; z-index:55; pointer-events:none;}
+
+/* Phone-sized screens: same head-to-head board, everything trimmed so a
+   player's whole row still fits across the short edge. */
+@media (max-width:560px){
+  :root{
+    --card-w: min(33vw, 27vh, 190px);
+    --deck-w: min(15vw, 9vh, 70px);
+    --snap-size: clamp(70px, 21vmin, 96px);
+    --deal-size: clamp(48px, 14vmin, 70px);
+  }
+  .panel{padding:8px 10px; gap:5px;}
+  .banks{gap:5px;}
+  .bank-slot{width:calc(var(--bank-w) + 8px); height:calc(var(--bank-h) + 8px);}
+  .deck-wrap{gap:5px;}
+  .score{min-width:2.1em;}
+  .score-num{font-size:22px;}
+  .score-lab{display:none;}
+  .mute{width:24px; height:24px; font-size:12px;}
+  .mat{padding:clamp(14px,5vh,44px) 10px; gap:8px;}
+}
+@media (prefers-reduced-motion: reduce){
+  :root{--deal-dur:1ms; --fly-dur:1ms;}
+  *{animation-duration:.01ms !important; animation-iteration-count:1 !important;}
+}
+</style>
+</head>
+<body>
+
+<!-- ------------------------------------------------------------ art sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="a-fox" viewBox="0 0 100 100">
+    <path d="M18 32 L25 6 L46 22 Z" fill="#c1440e"/><path d="M82 32 L75 6 L54 22 Z" fill="#c1440e"/>
+    <path d="M50 16 C77 16 89 38 89 57 C89 79 71 94 50 94 C29 94 11 79 11 57 C11 38 23 16 50 16Z" fill="#f4813f"/>
+    <path d="M50 50 C65 50 76 62 76 73 C76 85 64 94 50 94 C36 94 24 85 24 73 C24 62 35 50 50 50Z" fill="#fff3e6"/>
+    <circle cx="34" cy="50" r="6" fill="#2b2118"/><circle cx="66" cy="50" r="6" fill="#2b2118"/>
+    <circle cx="36" cy="48" r="2" fill="#fff"/><circle cx="68" cy="48" r="2" fill="#fff"/>
+    <ellipse cx="50" cy="70" rx="8" ry="5.5" fill="#2b2118"/>
+    <path d="M42 80 Q50 87 58 80" stroke="#2b2118" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="a-panda" viewBox="0 0 100 100">
+    <circle cx="23" cy="23" r="14" fill="#2b2b2b"/><circle cx="77" cy="23" r="14" fill="#2b2b2b"/>
+    <circle cx="50" cy="56" r="37" fill="#fdfdfd"/>
+    <ellipse cx="34" cy="49" rx="11" ry="14" fill="#2b2b2b" transform="rotate(-16 34 49)"/>
+    <ellipse cx="66" cy="49" rx="11" ry="14" fill="#2b2b2b" transform="rotate(16 66 49)"/>
+    <circle cx="34" cy="50" r="4.6" fill="#fff"/><circle cx="66" cy="50" r="4.6" fill="#fff"/>
+    <ellipse cx="50" cy="69" rx="8" ry="5.6" fill="#2b2b2b"/>
+    <path d="M41 78 Q50 86 59 78" stroke="#2b2b2b" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="a-frog" viewBox="0 0 100 100">
+    <circle cx="29" cy="28" r="16" fill="#7ac943"/><circle cx="71" cy="28" r="16" fill="#7ac943"/>
+    <circle cx="29" cy="26" r="9.5" fill="#fff"/><circle cx="71" cy="26" r="9.5" fill="#fff"/>
+    <circle cx="29" cy="27" r="4.8" fill="#1e2a12"/><circle cx="71" cy="27" r="4.8" fill="#1e2a12"/>
+    <path d="M50 34 C77 34 92 50 92 65 C92 82 73 92 50 92 C27 92 8 82 8 65 C8 50 23 34 50 34Z" fill="#8fd94f"/>
+    <path d="M27 64 Q50 88 73 64" stroke="#33630f" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <circle cx="38" cy="56" r="2.8" fill="#33630f"/><circle cx="62" cy="56" r="2.8" fill="#33630f"/>
+    <circle cx="22" cy="74" r="4.5" fill="#6fbf39"/><circle cx="78" cy="74" r="4.5" fill="#6fbf39"/>
+  </symbol>
+  <symbol id="a-owl" viewBox="0 0 100 100">
+    <path d="M19 28 L33 8 L41 30 Z" fill="#6f52a0"/><path d="M81 28 L67 8 L59 30 Z" fill="#6f52a0"/>
+    <ellipse cx="50" cy="57" rx="37" ry="38" fill="#8f6fbf"/>
+    <ellipse cx="50" cy="72" rx="24" ry="21" fill="#a98cd4"/>
+    <circle cx="34" cy="48" r="15.5" fill="#fdf3d0"/><circle cx="66" cy="48" r="15.5" fill="#fdf3d0"/>
+    <circle cx="34" cy="48" r="7.5" fill="#2b2118"/><circle cx="66" cy="48" r="7.5" fill="#2b2118"/>
+    <circle cx="36.5" cy="45.5" r="2.6" fill="#fff"/><circle cx="68.5" cy="45.5" r="2.6" fill="#fff"/>
+    <path d="M50 58 L42 70 L58 70 Z" fill="#ffb43d"/>
+    <path d="M34 84 Q50 92 66 84" stroke="#7a5cae" stroke-width="4" fill="none" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="a-cat" viewBox="0 0 100 100">
+    <path d="M17 36 L21 8 L45 24 Z" fill="#93a1b5"/><path d="M83 36 L79 8 L55 24 Z" fill="#93a1b5"/>
+    <path d="M25 26 L27 14 L38 22 Z" fill="#f3b6c4"/><path d="M75 26 L73 14 L62 22 Z" fill="#f3b6c4"/>
+    <ellipse cx="50" cy="57" rx="36" ry="35" fill="#aab6c8"/>
+    <ellipse cx="36" cy="52" rx="5.6" ry="7" fill="#22303f"/><ellipse cx="64" cy="52" rx="5.6" ry="7" fill="#22303f"/>
+    <circle cx="38" cy="49" r="2" fill="#fff"/><circle cx="66" cy="49" r="2" fill="#fff"/>
+    <path d="M44 66 H56 L50 72 Z" fill="#f3809a"/>
+    <path d="M50 72 Q44 79 37 75 M50 72 Q56 79 63 75" stroke="#22303f" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M6 60 H24 M8 70 H25 M94 60 H76 M92 70 H75" stroke="#e9eef5" stroke-width="2.4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="a-penguin" viewBox="0 0 100 100">
+    <ellipse cx="50" cy="54" rx="37" ry="39" fill="#2f3a4a"/>
+    <ellipse cx="50" cy="63" rx="26" ry="29" fill="#fdfdfd"/>
+    <circle cx="38" cy="48" r="5.6" fill="#22303f"/><circle cx="62" cy="48" r="5.6" fill="#22303f"/>
+    <circle cx="40" cy="46" r="2" fill="#fff"/><circle cx="64" cy="46" r="2" fill="#fff"/>
+    <path d="M50 57 L40 64 L50 72 L60 64 Z" fill="#ffa32e"/>
+    <ellipse cx="20" cy="60" rx="8" ry="17" fill="#26303e" transform="rotate(15 20 60)"/>
+    <ellipse cx="80" cy="60" rx="8" ry="17" fill="#26303e" transform="rotate(-15 80 60)"/>
+  </symbol>
+  <symbol id="a-lion" viewBox="0 0 100 100">
+    <g fill="#c9761f">
+      <circle cx="50" cy="12" r="11"/><circle cx="88" cy="50" r="11"/><circle cx="50" cy="88" r="11"/><circle cx="12" cy="50" r="11"/>
+      <circle cx="77" cy="23" r="11"/><circle cx="77" cy="77" r="11"/><circle cx="23" cy="77" r="11"/><circle cx="23" cy="23" r="11"/>
+    </g>
+    <circle cx="50" cy="50" r="38" fill="#e69433"/>
+    <circle cx="26" cy="28" r="8" fill="#c9761f"/><circle cx="74" cy="28" r="8" fill="#c9761f"/>
+    <circle cx="50" cy="53" r="28" fill="#ffd08a"/>
+    <circle cx="40" cy="47" r="5.2" fill="#3a2410"/><circle cx="60" cy="47" r="5.2" fill="#3a2410"/>
+    <circle cx="42" cy="45" r="1.8" fill="#fff"/><circle cx="62" cy="45" r="1.8" fill="#fff"/>
+    <path d="M44 60 H56 L50 66 Z" fill="#3a2410"/>
+    <path d="M50 66 Q44 73 38 69 M50 66 Q56 73 62 69" stroke="#3a2410" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="a-koala" viewBox="0 0 100 100">
+    <circle cx="14" cy="36" r="18" fill="#8fa1b0"/><circle cx="86" cy="36" r="18" fill="#8fa1b0"/>
+    <circle cx="14" cy="36" r="10" fill="#cfdbe4"/><circle cx="86" cy="36" r="10" fill="#cfdbe4"/>
+    <ellipse cx="50" cy="55" rx="30" ry="34" fill="#b0bfcb"/>
+    <circle cx="37" cy="48" r="5" fill="#2c3742"/><circle cx="63" cy="48" r="5" fill="#2c3742"/>
+    <circle cx="39" cy="46" r="1.8" fill="#fff"/><circle cx="65" cy="46" r="1.8" fill="#fff"/>
+    <ellipse cx="50" cy="66" rx="9" ry="12" fill="#3a4652"/>
+    <path d="M40 82 Q50 88 60 82" stroke="#3a4652" stroke-width="3" fill="none" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="a-pig" viewBox="0 0 100 100">
+    <path d="M19 32 L20 8 L42 22 Z" fill="#f2a0b5"/><path d="M81 32 L80 8 L58 22 Z" fill="#f2a0b5"/>
+    <ellipse cx="50" cy="57" rx="37" ry="35" fill="#ffb3c6"/>
+    <circle cx="36" cy="48" r="5.4" fill="#7a3549"/><circle cx="64" cy="48" r="5.4" fill="#7a3549"/>
+    <circle cx="38" cy="46" r="1.9" fill="#fff"/><circle cx="66" cy="46" r="1.9" fill="#fff"/>
+    <ellipse cx="50" cy="68" rx="17" ry="13" fill="#f37f9e"/>
+    <ellipse cx="44" cy="68" rx="3.2" ry="4.8" fill="#a34a62"/><ellipse cx="56" cy="68" rx="3.2" ry="4.8" fill="#a34a62"/>
+  </symbol>
+  <symbol id="a-elephant" viewBox="0 0 100 100">
+    <ellipse cx="19" cy="48" rx="18" ry="25" fill="#93a3b6"/><ellipse cx="81" cy="48" rx="18" ry="25" fill="#93a3b6"/>
+    <ellipse cx="50" cy="48" rx="29" ry="33" fill="#aab8c9"/>
+    <path d="M40 62 Q38 84 30 92 Q41 98 48 86 Q52 74 52 62 Z" fill="#9dabbd"/>
+    <path d="M33 86 Q37 90 43 88" stroke="#7e8ea1" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+    <circle cx="38" cy="43" r="5" fill="#2f3b47"/><circle cx="64" cy="43" r="5" fill="#2f3b47"/>
+    <circle cx="40" cy="41" r="1.8" fill="#fff"/><circle cx="66" cy="41" r="1.8" fill="#fff"/>
+    <path d="M60 66 Q66 72 72 68" stroke="#7e8ea1" stroke-width="3" fill="none" stroke-linecap="round"/>
+  </symbol>
+</svg>
+
+<!-- ------------------------------------------------------------------ board -->
+<div id="board">
+
+  <section class="panel p1" id="panel-p1">
+    <div class="banks">
+      <div class="bank-slot" id="bank-p1-0"><span class="bank-tag">1</span><span class="bank-count"></span></div>
+      <div class="bank-slot" id="bank-p1-1"><span class="bank-tag">2</span><span class="bank-count"></span></div>
+    </div>
+    <div class="score"><span class="score-num" id="score-p1">0</span><span class="score-lab">sets</span></div>
+    <div class="spacer"></div>
+    <button class="snap-btn" id="snap-p1" aria-label="Blue player snap">SNAP</button>
+    <div class="deck-wrap">
+      <button class="deal-btn" id="deal-p1" disabled>DEAL<span class="ring"></span></button>
+      <div class="deck" id="deck-p1">
+        <div class="deck-back"></div><div class="deck-back"></div><div class="deck-back"></div>
+        <span class="deck-count" id="count-p1">15</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="table" id="table">
+    <span class="last-chance top" id="lastChance">Last chance!</span>
+    <span class="last-chance bottom" id="lastChance2">Last chance!</span>
+    <div class="mat">
+      <div class="pile-slot p1" id="pile-p1"></div>
+      <div class="centre-col">
+        <div class="turn-ind">
+          <div class="chev up" id="chev-p1"></div>
+          <div class="chev down" id="chev-p2"></div>
+        </div>
+        <button class="mute" id="muteBtn" aria-label="Toggle sound">🔊</button>
+      </div>
+      <div class="pile-slot p2" id="pile-p2"></div>
+    </div>
+  </div>
+
+  <section class="panel p2" id="panel-p2">
+    <div class="banks">
+      <div class="bank-slot" id="bank-p2-0"><span class="bank-tag">1</span><span class="bank-count"></span></div>
+      <div class="bank-slot" id="bank-p2-1"><span class="bank-tag">2</span><span class="bank-count"></span></div>
+    </div>
+    <div class="score"><span class="score-num" id="score-p2">0</span><span class="score-lab">sets</span></div>
+    <div class="spacer"></div>
+    <button class="snap-btn" id="snap-p2" aria-label="Orange player snap">SNAP</button>
+    <div class="deck-wrap">
+      <button class="deal-btn" id="deal-p2" disabled>DEAL<span class="ring"></span></button>
+      <div class="deck" id="deck-p2">
+        <div class="deck-back"></div><div class="deck-back"></div><div class="deck-back"></div>
+        <span class="deck-count" id="count-p2">15</span>
+      </div>
+    </div>
+  </section>
+
+  <canvas id="fx"></canvas>
+
+  <div class="overlay on" id="startOverlay">
+    <div class="overlay-half top">
+      <div class="card-panel">
+        <div class="fan">
+          <span style="--c-lo:#ffe6cf;--c-hi:#ffb877"><svg viewBox="0 0 100 100"><use href="#a-fox"></use></svg></span>
+          <span style="--c-lo:#e8fbd6;--c-hi:#a9e87c"><svg viewBox="0 0 100 100"><use href="#a-frog"></use></svg></span>
+          <span style="--c-lo:#ffe9f0;--c-hi:#ffb3c6"><svg viewBox="0 0 100 100"><use href="#a-pig"></use></svg></span>
+        </div>
+        <div class="title">SNAP!</div>
+        <div class="sub">Sit opposite each other. Tap <b>DEAL</b> on your turn — when the two middle cards
+          show the <b>same animal</b>, first to hit <b>SNAP</b> banks them. Snap wrong and your opponent takes them.
+          Most sets when both decks run out wins.</div>
+        <button class="big-btn start-btn">Start game</button>
+      </div>
+    </div>
+    <div class="overlay-half bottom">
+      <div class="card-panel">
+        <div class="fan">
+          <span style="--c-lo:#ffe6cf;--c-hi:#ffb877"><svg viewBox="0 0 100 100"><use href="#a-fox"></use></svg></span>
+          <span style="--c-lo:#e8fbd6;--c-hi:#a9e87c"><svg viewBox="0 0 100 100"><use href="#a-frog"></use></svg></span>
+          <span style="--c-lo:#ffe9f0;--c-hi:#ffb3c6"><svg viewBox="0 0 100 100"><use href="#a-pig"></use></svg></span>
+        </div>
+        <div class="title">SNAP!</div>
+        <div class="sub">Sit opposite each other. Tap <b>DEAL</b> on your turn — when the two middle cards
+          show the <b>same animal</b>, first to hit <b>SNAP</b> banks them. Snap wrong and your opponent takes them.
+          Most sets when both decks run out wins.</div>
+        <button class="big-btn start-btn">Start game</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="endOverlay">
+    <div class="overlay-half top"><div class="card-panel" id="res-p1"></div></div>
+    <div class="overlay-half bottom"><div class="card-panel" id="res-p2"></div></div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+/* =====================================================================
+   Snap! — two-player head-to-head animal snap.
+   Everything lives in this file: no build step, no dependencies.
+   ===================================================================== */
+
+const CFG = {
+  CARDS_PER_PLAYER: 15,   // cards in each player's deck
+  MATCH_CHANCE: 0.5,      // chance a freshly dealt card matches the opposing top card
+  DEAL_COOLDOWN_MS: 2500, // enforced pause between deals (stops quick-dealing)
+  BANK_SLOT_CAPACITY: 5,  // sets in the left bank before the right one starts filling
+  LAST_CHANCE_MS: 4000    // snap window kept open after the final card is dealt
+};
+
+const ANIMALS = [
+  { id:'fox',      lo:'#ffe6cf', hi:'#ffb877' },
+  { id:'panda',    lo:'#eef3f8', hi:'#c3d0dd' },
+  { id:'frog',     lo:'#e8fbd6', hi:'#a9e87c' },
+  { id:'owl',      lo:'#efe6ff', hi:'#c1a6ef' },
+  { id:'cat',      lo:'#ffeadb', hi:'#ffc09a' },
+  { id:'penguin',  lo:'#dceeff', hi:'#8fc4ee' },
+  { id:'lion',     lo:'#fff2d4', hi:'#ffc978' },
+  { id:'koala',    lo:'#f7ecd8', hi:'#dcc39a' },
+  { id:'pig',      lo:'#ffe9f0', hi:'#ffb3c6' },
+  { id:'elephant', lo:'#ddf3f0', hi:'#9ad6cd' }
+];
+
+const OTHER = { p1:'p2', p2:'p1' };
+const SEAT_NAME = { p1:'Blue', p2:'Orange' };
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DEAL_MS = reduceMotion ? 40 : 420;
+const FLY_MS  = reduceMotion ? 40 : 500;
+
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const el = {
+  board: $('board'), table: $('table'), fx: $('fx'),
+  lastChance: [$('lastChance'), $('lastChance2')],
+  startOverlay: $('startOverlay'), endOverlay: $('endOverlay'),
+  chev: { p1: $('chev-p1'), p2: $('chev-p2') },
+  pile: { p1: $('pile-p1'), p2: $('pile-p2') },
+  deck: { p1: $('deck-p1'), p2: $('deck-p2') },
+  count:{ p1: $('count-p1'), p2: $('count-p2') },
+  deal: { p1: $('deal-p1'), p2: $('deal-p2') },
+  snap: { p1: $('snap-p1'), p2: $('snap-p2') },
+  score:{ p1: $('score-p1'), p2: $('score-p2') },
+  bank: { p1: [$('bank-p1-0'), $('bank-p1-1')], p2: [$('bank-p2-0'), $('bank-p2-1')] },
+  res:  { p1: $('res-p1'), p2: $('res-p2') }
+};
+
+let S;                      // game state
+let cooldownTimer = null;   // rAF handle for the deal cooldown ring
+let lastChanceTimer = null;
+
+function newState(){
+  return {
+    deck:  { p1: CFG.CARDS_PER_PLAYER, p2: CFG.CARDS_PER_PLAYER },
+    piles: { p1: [], p2: [] },   // arrays of { animal, node }
+    banks: { p1: [], p2: [] },   // arrays of sets (each an array of cards)
+    used:  new Array(ANIMALS.length).fill(0),
+    turn: Math.random() < 0.5 ? 'p1' : 'p2',
+    phase: 'idle',               // idle | dealing | resolving | over
+    readyAt: 0,                  // timestamp the next deal is allowed
+    started: false
+  };
+}
+
+/* ------------------------------------------------------------ card art */
+function cardNode(owner, animalIdx){
+  const a = ANIMALS[animalIdx];
+  const node = document.createElement('div');
+  node.className = 'card facedown';
+  node.dataset.animal = a.id;
+  node.dataset.owner = owner;
+  node.style.setProperty('--seat', owner === 'p1' ? 'var(--p1)' : 'var(--p2)');
+  node.innerHTML =
+    '<div class="inner">' +
+      '<div class="face front" style="--c-lo:' + a.lo + ';--c-hi:' + a.hi + '">' +
+        '<svg viewBox="0 0 100 100"><use href="#a-' + a.id + '"></use></svg>' +
+      '</div>' +
+      '<div class="face back"></div>' +
+    '</div>';
+  return node;
+}
+
+/* --------------------------------------------- picking the dealt animal
+   A pre-shuffled deck cannot guarantee a snap rate, because the deal order
+   depends on who snaps when. So a card's animal is decided the moment it is
+   dealt: with MATCH_CHANCE it copies the opposing top card, otherwise it
+   deliberately picks a different one. That makes the snap rate exact and it
+   never favours either player — each player only ever deals their own cards. */
+function pickAnimal(dealer){
+  const oppTop = topCard(OTHER[dealer]);
+  if (oppTop && Math.random() < CFG.MATCH_CHANCE) return animalIndex(oppTop.animal);
+  const banned = oppTop ? animalIndex(oppTop.animal) : -1;
+  // Weight against animals already seen a lot, so the spread stays plausible.
+  let total = 0; const weights = [];
+  for (let i = 0; i < ANIMALS.length; i++){
+    const w = i === banned ? 0 : 1 / Math.pow(1 + S.used[i], 1.5);
+    weights.push(w); total += w;
+  }
+  let r = Math.random() * total;
+  for (let i = 0; i < weights.length; i++){ r -= weights[i]; if (r <= 0) return i; }
+  return banned === 0 ? 1 : 0;
+}
+const animalIndex = id => ANIMALS.findIndex(a => a.id === id);
+const topCard = p => S.piles[p].length ? S.piles[p][S.piles[p].length - 1] : null;
+
+/* ----------------------------------------------------------- animation */
+/* FLIP: move a node, then animate it from where it used to be.
+   Player 1's panel is rotated 180deg, so a translate applied to a node that
+   lives inside it runs in the rotated frame — hence the sign flip. */
+function flipFrom(node, firstRect, finalTransform){
+  const last = node.getBoundingClientRect();
+  if (!last.width) { node.style.transform = finalTransform; return; }
+  const sign = node.closest('.panel.p1') ? -1 : 1;
+  const dx = ((firstRect.left + firstRect.width / 2) - (last.left + last.width / 2)) * sign;
+  const dy = ((firstRect.top + firstRect.height / 2) - (last.top + last.height / 2)) * sign;
+  const scale = firstRect.width / last.width;
+  node.classList.add('no-anim');
+  node.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + scale + ')';
+  void node.offsetWidth;                    // flush, so the start pose is real
+  node.classList.remove('no-anim');
+  node.style.transform = finalTransform;
+}
+const jitter = () => 'rotate(' + (Math.random() * 12 - 6).toFixed(2) + 'deg)';
+
+/* --------------------------------------------------------------- sound */
+let actx = null, muted = false;
+function tone(freq, dur, type, vol, delay){
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = actx.currentTime + (delay || 0);
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol || 0.12, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+  } catch (e) { /* audio is a nicety, never a blocker */ }
+}
+const sfx = {
+  deal:  () => tone(320, .09, 'triangle', .1),
+  win:   () => { [523,659,784,1046].forEach((f,i) => tone(f, .18, 'triangle', .13, i*.07)); },
+  wrong: () => { tone(180, .22, 'sawtooth', .12); tone(120, .3, 'square', .08, .05); },
+  bank:  () => tone(420, .08, 'sine', .07),
+  end:   () => { [392,523,659,784,1046].forEach((f,i) => tone(f, .3, 'triangle', .14, i*.11)); }
+};
+
+/* ---------------------------------------------------------------- deal */
+function canDeal(p){
+  return S.started && S.phase === 'idle' && S.turn === p &&
+         S.deck[p] > 0 && performance.now() >= S.readyAt;
+}
+
+async function deal(p){
+  if (!canDeal(p)) return false;
+  S.phase = 'dealing';
+  render();
+
+  const idx = pickAnimal(p);
+  S.used[idx]++;
+  S.deck[p]--;
+  sfx.deal();
+
+  const from = el.deck[p].getBoundingClientRect();
+  const node = cardNode(p, idx);
+  el.pile[p].appendChild(node);
+  const final = jitter();
+  flipFrom(node, from, final);
+  requestAnimationFrame(() => node.classList.remove('facedown'));   // flip face-up in flight
+
+  render();
+  await wait(DEAL_MS);
+
+  S.piles[p].push({ animal: ANIMALS[idx].id, node: node });
+  S.phase = 'idle';
+  S.turn = OTHER[p];
+  startCooldown();
+  render();
+  checkEnd();
+  return true;
+}
+
+function startCooldown(){
+  S.readyAt = performance.now() + CFG.DEAL_COOLDOWN_MS;
+  if (cooldownTimer) cancelAnimationFrame(cooldownTimer);
+  const tick = () => {
+    const left = S.readyAt - performance.now();
+    const prog = 1 - Math.max(0, Math.min(1, left / CFG.DEAL_COOLDOWN_MS));
+    for (const p of ['p1','p2']){
+      el.deal[p].style.setProperty('--p', prog.toFixed(3));
+      el.deal[p].classList.toggle('cooling', left > 0 && S.turn === p);
+    }
+    if (left > 0){ cooldownTimer = requestAnimationFrame(tick); }
+    else { cooldownTimer = null; render(); }
+  };
+  tick();
+}
+
+/* ---------------------------------------------------------------- snap */
+function canSnap(){
+  return S.started && S.phase === 'idle' && S.piles.p1.length > 0 && S.piles.p2.length > 0;
+}
+
+async function snap(p){
+  if (!canSnap()) return false;
+  S.phase = 'resolving';
+  render();
+
+  const match = topCard('p1').animal === topCard('p2').animal;
+  const winner = match ? p : OTHER[p];
+
+  if (match){
+    el.pile.p1.classList.add('hit'); el.pile.p2.classList.add('hit');
+    el.snap[p].classList.add('win');
+    sfx.win();
+  } else {
+    el.snap[p].classList.add('wrong');
+    sfx.wrong();
+  }
+  await wait(reduceMotion ? 20 : 420);
+  el.pile.p1.classList.remove('hit'); el.pile.p2.classList.remove('hit');
+  el.snap[p].classList.remove('win','wrong');
+
+  await bankPiles(winner);
+
+  // The player who did NOT take the cards deals next — keeps things even.
+  S.turn = OTHER[winner];
+  S.phase = 'idle';
+  startCooldown();
+  render();
+  checkEnd();
+  return true;
+}
+
+async function bankPiles(winner){
+  const cards = S.piles.p1.concat(S.piles.p2);
+  S.piles.p1 = []; S.piles.p2 = [];
+  if (!cards.length) return;
+
+  const slotIdx = Math.min(Math.floor(S.banks[winner].length / CFG.BANK_SLOT_CAPACITY), 1);
+  const slot = el.bank[winner][slotIdx];
+  const setIndexInSlot = S.banks[winner].filter((_, i) =>
+    Math.min(Math.floor(i / CFG.BANK_SLOT_CAPACITY), 1) === slotIdx).length;
+
+  const setEl = document.createElement('div');
+  setEl.className = 'set';
+  const off = Math.min(setIndexInSlot, 6);
+  setEl.style.transform = 'translate(' + (off * 2.2) + 'px,' + (off * -2.6) + 'px) rotate(' + (off * -2.4) + 'deg)';
+  slot.appendChild(setEl);
+
+  cards.forEach((c, i) => {
+    const from = c.node.getBoundingClientRect();
+    c.node.classList.add('in-set');   // stays face-up: a won set reads as a little trophy
+    setEl.appendChild(c.node);
+    flipFrom(c.node, from, 'translate(' + (i * 1.6) + 'px,' + (i * -1.6) + 'px) ' + jitter());
+    c.node.style.transitionDelay = (i * (reduceMotion ? 0 : 45)) + 'ms';
+    if (!reduceMotion) sfx.bank();
+  });
+
+  S.banks[winner].push(cards);
+  slot.classList.add('pop');
+  render();
+  await wait(FLY_MS + cards.length * (reduceMotion ? 0 : 45));
+  cards.forEach(c => { c.node.style.transitionDelay = ''; });
+  slot.classList.remove('pop');
+}
+
+/* ------------------------------------------------------------ game end */
+function checkEnd(){
+  if (S.phase === 'over') return;
+  if (S.deck.p1 > 0 || S.deck.p2 > 0){ stopLastChance(); return; }
+  // Both decks empty. If a snap is still possible, keep the window open briefly.
+  if (S.piles.p1.length && S.piles.p2.length){
+    if (!lastChanceTimer){
+      el.lastChance.forEach(n => n.classList.add('on'));
+      // Never end the game on top of a snap that is still resolving.
+      const fire = () => {
+        if (S.phase !== 'idle'){ lastChanceTimer = setTimeout(fire, 200); return; }
+        lastChanceTimer = null; endGame();
+      };
+      lastChanceTimer = setTimeout(fire, CFG.LAST_CHANCE_MS);
+    }
+  } else {
+    stopLastChance();
+    endGame();
+  }
+}
+function stopLastChance(){
+  if (lastChanceTimer){ clearTimeout(lastChanceTimer); lastChanceTimer = null; }
+  el.lastChance.forEach(n => n.classList.remove('on'));
+}
+
+function endGame(){
+  if (S.phase === 'over') return;
+  S.phase = 'over';
+  stopLastChance();
+  render();
+
+  const s1 = S.banks.p1.length, s2 = S.banks.p2.length;
+  const winner = s1 === s2 ? null : (s1 > s2 ? 'p1' : 'p2');
+
+  for (const p of ['p1','p2']){
+    const mine = p === 'p1' ? s1 : s2, theirs = p === 'p1' ? s2 : s1;
+    const won = winner === p;
+    el.res[p].style.setProperty('--seat', p === 'p1' ? 'var(--p1)' : 'var(--p2)');
+    el.res[p].classList.toggle('won', won || winner === null);
+    el.res[p].innerHTML =
+      '<div class="title">' + (winner === null ? 'Draw!' : (won ? 'You win!' : 'So close!')) + '</div>' +
+      '<div class="winner-tag">' + (winner === null ? '🤝' : (won ? '🎉' : '')) + '</div>' +
+      '<div class="res-line res-you">You banked <b>' + mine + '</b> set' + (mine === 1 ? '' : 's') + '</div>' +
+      '<div class="res-line" style="opacity:.7">They banked <b>' + theirs + '</b></div>' +
+      '<button class="big-btn rematch-btn">Rematch</button>';
+  }
+  el.endOverlay.querySelectorAll('.rematch-btn')
+    .forEach(b => b.addEventListener('click', rematch, { once:true }));
+  el.endOverlay.classList.add('on');
+  sfx.end();
+  fireworks(winner);
+}
+
+function rematch(){
+  stopFireworks();
+  el.endOverlay.classList.remove('on');
+  for (const p of ['p1','p2']){
+    el.pile[p].innerHTML = '';
+    el.bank[p].forEach(slot => slot.querySelectorAll('.set').forEach(s => s.remove()));
+  }
+  S = newState();
+  S.started = true;
+  S.readyAt = 0;
+  render();
+}
+
+/* ------------------------------------------------------------- rendering */
+function render(){
+  for (const p of ['p1','p2']){
+    el.count[p].textContent = S.deck[p];
+    el.deck[p].classList.toggle('empty', S.deck[p] === 0);
+    el.deck[p].classList.toggle('active', S.started && S.phase === 'idle' && S.turn === p && S.deck[p] > 0);
+
+    const dealable = canDeal(p);
+    el.deal[p].disabled = !dealable;
+    el.deal[p].classList.toggle('ready', dealable);
+
+    const armed = canSnap();
+    el.snap[p].classList.toggle('armed', armed);
+
+    el.score[p].textContent = S.banks[p].length;
+    el.bank[p].forEach((slot, i) => {
+      const n = S.banks[p].filter((_, k) => Math.min(Math.floor(k / CFG.BANK_SLOT_CAPACITY), 1) === i).length;
+      slot.querySelector('.bank-count').textContent = n ? n : '';
+      slot.classList.toggle('full', i === 0 && n >= CFG.BANK_SLOT_CAPACITY);
+    });
+
+    const myTurn = S.started && S.phase !== 'over' && S.turn === p && S.deck[p] > 0;
+    el.chev[p].classList.toggle('on', myTurn);
+  }
+}
+
+/* --------------------------------------------------------- turn passing */
+/* If it is your turn but your deck is empty, the other player carries on. */
+function passIfStuck(){
+  if (S.phase !== 'idle' || !S.started) return;
+  if (S.deck[S.turn] === 0 && S.deck[OTHER[S.turn]] > 0){ S.turn = OTHER[S.turn]; render(); }
+}
+
+/* ----------------------------------------------------------- fireworks */
+const fxCtx = el.fx.getContext('2d');
+let parts = [], fxRAF = null, fxStop = 0, fxSide = null;
+
+function sizeCanvas(){
+  const r = el.board.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  el.fx.width = r.width * dpr; el.fx.height = r.height * dpr;
+  el.fx.style.width = r.width + 'px'; el.fx.style.height = r.height + 'px';
+  fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', () => { sizeCanvas(); });
+sizeCanvas();
+
+const FX_COLOURS = ['#ffd23f','#ff7a45','#4f8cff','#7ef29d','#ff6bd6','#fff6d0','#6fe3ff'];
+
+function burst(x, y){
+  const hue = FX_COLOURS[(Math.random() * FX_COLOURS.length) | 0];
+  const n = 46 + ((Math.random() * 24) | 0);
+  for (let i = 0; i < n; i++){
+    const a = (Math.PI * 2 * i) / n + Math.random() * .3;
+    const sp = 2.2 + Math.random() * 4.6;
+    parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, c: hue,
+                 r: 2.4 + Math.random() * 3 });
+  }
+  parts.push({ x, y, vx:0, vy:0, life:1, c:'#ffffff', r: 7, flash:true });
+  tone(700 + Math.random() * 500, .12, 'triangle', .05);
+}
+
+function fireworks(winner){
+  if (reduceMotion) return;
+  fxSide = winner;
+  fxStop = performance.now() + 7000;
+  let nextBurst = 0;
+  const loop = (t) => {
+    const r = el.board.getBoundingClientRect();
+    if (t > nextBurst && t < fxStop){
+      nextBurst = t + 180 + Math.random() * 240;
+      const bands = fxSide === null ? ['p1','p2'] : [fxSide];
+      const side = bands[(Math.random() * bands.length) | 0];
+      const x = r.width * (0.12 + Math.random() * 0.76);
+      const y = side === 'p1' ? r.height * (0.06 + Math.random() * 0.28)
+                              : r.height * (0.66 + Math.random() * 0.28);
+      burst(x, y);
+    }
+    fxCtx.clearRect(0, 0, r.width, r.height);
+    fxCtx.globalCompositeOperation = 'lighter';
+    for (let i = parts.length - 1; i >= 0; i--){
+      const q = parts[i];
+      if (q.flash){
+        q.life -= 0.2;
+        if (q.life <= 0){ parts.splice(i, 1); continue; }
+        fxCtx.globalAlpha = q.life;
+        fxCtx.fillStyle = q.c;
+        fxCtx.beginPath(); fxCtx.arc(q.x, q.y, q.r * (2 - q.life), 0, 7); fxCtx.fill();
+        continue;
+      }
+      q.x += q.vx; q.y += q.vy; q.vy += 0.045; q.vx *= 0.992; q.vy *= 0.992;
+      q.life -= 0.011;
+      if (q.life <= 0){ parts.splice(i, 1); continue; }
+      fxCtx.globalAlpha = Math.max(0, q.life);
+      fxCtx.fillStyle = q.c;
+      fxCtx.shadowColor = q.c; fxCtx.shadowBlur = 14;
+      fxCtx.beginPath(); fxCtx.arc(q.x, q.y, q.r * q.life, 0, 7); fxCtx.fill();
+    }
+    fxCtx.shadowBlur = 0;
+    fxCtx.globalAlpha = 1;
+    fxCtx.globalCompositeOperation = 'source-over';
+    if (t < fxStop || parts.length) fxRAF = requestAnimationFrame(loop);
+    else { fxRAF = null; }
+  };
+  if (!fxRAF) fxRAF = requestAnimationFrame(loop);
+}
+function stopFireworks(){
+  if (fxRAF) cancelAnimationFrame(fxRAF);
+  fxRAF = null; parts = [];
+  const r = el.board.getBoundingClientRect();
+  fxCtx.clearRect(0, 0, r.width, r.height);
+}
+
+/* ---------------------------------------------------------------- input */
+function press(node, fn){
+  node.addEventListener('pointerdown', ev => { ev.preventDefault(); fn(); });
+}
+press(el.deal.p1, () => deal('p1'));
+press(el.deal.p2, () => deal('p2'));
+press(el.snap.p1, () => snap('p1'));
+press(el.snap.p2, () => snap('p2'));
+
+$('muteBtn').addEventListener('click', () => {
+  muted = !muted;
+  $('muteBtn').textContent = muted ? '🔇' : '🔊';
+});
+
+document.querySelectorAll('.start-btn').forEach(b => b.addEventListener('click', startGame));
+function startGame(){
+  el.startOverlay.classList.remove('on');
+  S.started = true;
+  S.readyAt = 0;
+  tone(660, .12, 'triangle', .1);   // also unlocks the audio context on a gesture
+  render();
+}
+
+// Desktop shortcuts, handy for testing: Q/A = blue deal/snap, P/L = orange deal/snap.
+addEventListener('keydown', ev => {
+  if (ev.repeat) return;
+  const k = ev.key.toLowerCase();
+  if (k === 'q') deal('p1'); else if (k === 'a') snap('p1');
+  else if (k === 'p') deal('p2'); else if (k === 'l') snap('p2');
+});
+
+// Keep the board from scrolling or zooming under stray touches.
+document.addEventListener('touchmove', ev => { if (ev.touches.length > 1) ev.preventDefault(); }, { passive:false });
+document.addEventListener('gesturestart', ev => ev.preventDefault());
+document.addEventListener('contextmenu', ev => ev.preventDefault());
+
+/* ------------------------------------------------------------- kick off */
+S = newState();
+render();
+setInterval(() => { passIfStuck(); render(); }, 250);
+
+// Test hook (used by the headless checks; harmless in normal play).
+window.__snap = {
+  get state(){ return S; },
+  CFG, ANIMALS, deal, snap, startGame, rematch, endGame, canDeal, canSnap, pickAnimal,
+  setState(patch){ Object.assign(S, patch); render(); }
+};
+</script>
+</body>
+</html>
